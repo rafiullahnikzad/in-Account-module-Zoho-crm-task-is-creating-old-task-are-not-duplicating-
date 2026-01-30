@@ -1,0 +1,110 @@
+void automation.closeDealerTask(Int dealerId)
+{
+// Get account (dealer) record
+dealerRecord = zoho.crm.getRecordById("Accounts",dealerId);
+if(dealerRecord == null)
+{
+	info "Dealer record not found";
+	return;
+}
+// Get the CURRENT reactivation stage from the dealer record
+currentStage = dealerRecord.get("Reactivation_Stage1");
+info "Current Stage: " + currentStage;
+// If no stage set, exit
+if(currentStage == null || currentStage == "-None-" || currentStage == "")
+{
+	info "No reactivation stage set";
+	return;
+}
+// Define the current stage keyword (to KEEP active)
+currentKeyword = "";
+if(currentStage == "90-Day")
+{
+	currentKeyword = "90-day";
+}
+else if(currentStage == "180-Day")
+{
+	currentKeyword = "180-day";
+}
+else if(currentStage == "240-Day")
+{
+	currentKeyword = "240-day";
+}
+else if(currentStage == "300-Day")
+{
+	currentKeyword = "300-day";
+}
+info "Current keyword to KEEP: " + currentKeyword;
+// All possible reactivation task keywords
+allKeywords = List();
+allKeywords.add("90-day");
+allKeywords.add("180-day");
+allKeywords.add("240-day");
+allKeywords.add("300-day");
+allKeywords.add("Personal call");
+// Fetch all related tasks for this dealer
+allTasks = zoho.crm.getRelatedRecords("Tasks","Accounts",dealerId);
+if(allTasks == null || allTasks.isEmpty())
+{
+	info "No tasks found for this dealer";
+	return;
+}
+closedCount = 0;
+for each  task in allTasks
+{
+	taskStatus = task.get("Status");
+	taskSubject = task.get("Subject");
+	taskId = task.get("id");
+	// Skip if no subject
+	if(taskSubject == null)
+	{
+		continue;
+	}
+	// Skip if already completed
+	if(taskStatus == "Completed Tasks")
+	{
+		info "⊘ Already Completed: " + taskSubject;
+		continue;
+	}
+	taskSubjectLower = taskSubject.toLowerCase();
+	// Check if this is a reactivation task
+	isReactivationTask = false;
+	for each  keyword in allKeywords
+	{
+		if(taskSubjectLower.contains(keyword.toLowerCase()))
+		{
+			isReactivationTask = true;
+			break;
+		}
+	}
+	// Skip if not a reactivation task
+	if(!isReactivationTask)
+	{
+		continue;
+	}
+	// Check if this task belongs to CURRENT stage (KEEP it active)
+	isCurrentStageTask = false;
+	if(currentKeyword != "" && taskSubjectLower.contains(currentKeyword.toLowerCase()))
+	{
+		isCurrentStageTask = true;
+	}
+	// Special case: 300-Day also uses "Personal call"
+	if(currentStage == "300-Day" && taskSubjectLower.contains("personal call"))
+	{
+		isCurrentStageTask = true;
+	}
+	// If it's the current stage task, SKIP (keep it active)
+	if(isCurrentStageTask)
+	{
+		info "⊘ KEPT ACTIVE (Current Stage): " + taskSubject;
+		continue;
+	}
+	// Close all OTHER reactivation tasks (previous OR future stages)
+	updateMap = Map();
+	updateMap.put("Status","Completed Tasks");
+	updateTask = zoho.crm.updateRecord("Tasks",taskId,updateMap);
+	closedCount = closedCount + 1;
+	info "✓ CLOSED: " + taskSubject;
+}
+info "Completed. Closed " + closedCount + " task(s)";
+}
